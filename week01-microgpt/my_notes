@@ -1,0 +1,65 @@
+Learn LLM From Scratch
+
+A neural network consists of layers of "neurons," which are essentially containers for a number (an activation) between 0 and 1.
+Each neuron is essentially  a number/function and connected to each other through some value which we call as weights.
+An activation function is a mathematical tool used to determine the final output (or activation) of a neuron
+Lets say “X” neuron in layer one and therefore there would be “X” weights for each of them. To calculate the input value we called it as activating function where we do A0*W0 + A1*W1… +An*Wn and pass it to sigmoid function to bring the value between 0 to 1.
+We also add a bias value so that to influence the value if we only need some output which cross the threshold.
+sum
+Backpropagation
+Backpropagation is the core algorithm neural networks use to learn.  It works backwards from the output layer to compute exactly how much each individual weight and bias contributes to the total error (cost).
+
+How to do that for a given training dataset ?
+Input (the first layer, such as a handwritten digit image) is indeed fixed for a specific training example, the weights and biases connecting the layers are not fixed.
+               Here is why the derivative is not zero:
+The Variables: In the cost function, the inputs (the pixels of the image) are treated as constants, but the weights () and biases () are the variables.
+The Transformation: As information flows through the network, each neuron's activation is calculated. Because the weights and biases are part of this function, changing them directly changes the final activations in the output layer.
+The Cost Function: The cost function measures the difference between the network's output and the target (e.g., 1 for the correct digit, 0 for others). Since the final output is a function of those weights and biases, the cost is also a function of them.
+Non-Zero Gradient: Because the cost depends on your weights and biases, its partial derivative with respect to any individual weight or bias is typically not zero. Backpropagation calculates these specific derivatives (the gradient) to tell you exactly how to "nudge" the weights and biases to make the cost smaller
+
+
+Backpropagation is the measurement process (calculating the gradient).
+Gradient Descent is the action process (updating weights and biases to move closer to the minimum).
+dL is change in loss
+Every node's .grad means the same thing, always:
+ X.grad = the derivative of the FINAL node (the loss L) with respect to X.
+out   =   self   *   other
+ 12   =    3     *     4
+- self = the first input (3)
+- other = the second input (4)
+- out = the result (12)
+self.grad  =  d(out)/d(self)  ×  dL/d(out)
+   dL/d(self)  =    other.data    ×   out.grad
+
+If out is the final node — the loss itself — then out.grad = dL/dL = 1. Plug that in:
+                 self.grad = other.data × 1 = other.data = d(out)/d(self)
+
+ out.grad is some other number carrying blame from downstream, and self.grad becomes d(out)/d(self) scaled by that blame — no longer just d(out)/d(self).
+
+
+
+final_node.grad = 1.
+
+Because dL/dL — the loss's sensitivity to itself — is 1. Nudge the loss by 1, it changes by 1. Anything divided by itself, any change measured against itself, is 1. That's the seed, and it's always 1, for every graph, every time.
+
+And here's why that number matters so much: it's the 1 that the chain rule multiplies against at the very first hop. Remember self.grad = other.data * out.grad? For the nodes feeding straight into the loss, out.grad is this seed. If you seeded 0 instead, every product would be 0 × something = 0, and blame would never start flowing — the whole graph would stay at zero. The 1 is the spark that lights the chain.
+
+def _backward():
+    self.grad  += other.data * out.grad
+    other.grad += self.data  * out.grad
+
+	Calculating self.grad for each node is called backpropagation where we are just   calculating grad and not updating self.data itself
+
+
+Learning rate
+p.data -= LEARNING_RATE * p.grad
+
+Updating p.data is gradient descent where we are actually updating the value using the p.grad value.
+
+p.grad gives you a direction (which way is downhill) and a steepness (how fast the loss changes here). But it does not tell you how far to actually step. The learning rate is that missing piece — it converts "downhill" into "a step of this size." It's the throttle between knowing the direction and committing to a move.
+
+
+Why we choose log while calculating gradient descent when generate next character
+we don't multiply because the product underflows to 0.0 and destroys the computation — and log turns that impossible product into a safe, identical sum. It's the single most important reason machine learning lives in log-space.
+
+ the loss can never be negative. It's a sum of non-negative surprises. If you ever see a negative loss in cross-entropy, something is broken. (This is a real debugging check — a negative log-loss means a bug.)
