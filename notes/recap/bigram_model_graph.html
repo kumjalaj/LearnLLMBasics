@@ -1,0 +1,168 @@
+<title>Bigram model — forward, backward, update</title>
+<style>
+  :root {
+    --fg: #1a1a1a;
+    --muted: #6b7280;
+    --bg-soft: rgba(0,0,0,0.04);
+    --back: #d1495b;      /* backward pass */
+    --update: #2a9d5c;    /* gradient descent */
+    --fwd: #2166ac;       /* forward flow */
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg:#e8e8e8; --muted:#9aa3af; --bg-soft:rgba(255,255,255,0.06);
+            --back:#f2748a; --update:#4cc98a; --fwd:#6fa8dc; }
+  }
+  :root[data-theme="dark"] { --fg:#e8e8e8; --muted:#9aa3af; --bg-soft:rgba(255,255,255,0.06);
+            --back:#f2748a; --update:#4cc98a; --fwd:#6fa8dc; }
+  :root[data-theme="light"] { --fg:#1a1a1a; --muted:#6b7280; --bg-soft:rgba(0,0,0,0.04);
+            --back:#d1495b; --update:#2a9d5c; --fwd:#2166ac; }
+
+  body {
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.6;
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: 28px 20px 60px;
+  }
+  h1 { font-size: 1.5rem; margin-bottom: 4px; }
+  .sub { color: var(--muted); margin-top: 0; }
+  figure { margin: 28px 0 8px; }
+  svg { max-width: 100%; height: auto; color: var(--fg); }
+  figcaption { color: var(--muted); font-size: 0.9rem; margin-top: 8px; text-align: center; }
+  .legend { display:flex; gap:22px; flex-wrap:wrap; justify-content:center; margin:14px 0 4px; font-size:0.9rem; }
+  .legend span { display:inline-flex; align-items:center; gap:7px; }
+  .swatch { width:26px; height:0; border-top-width:3px; border-top-style:solid; display:inline-block; }
+  table { border-collapse: collapse; width: 100%; margin-top: 26px; font-size: 0.92rem; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--bg-soft); vertical-align: top; }
+  th { border-bottom: 2px solid var(--muted); }
+  code { background: var(--bg-soft); padding: 1px 5px; border-radius: 4px; font-size: 0.88em; }
+  .note { background: var(--bg-soft); border-radius: 10px; padding: 14px 18px; margin-top: 26px; }
+</style>
+
+<h1>Your bigram model, as a graph</h1>
+<p class="sub">One training example flowing through <code>train_lm.py</code>: forward → loss → backward → update.</p>
+
+<div class="legend">
+  <span><span class="swatch" style="border-top-color:var(--fwd)"></span>forward (compute)</span>
+  <span><span class="swatch" style="border-top-color:var(--back)"></span>backward (blame / grad)</span>
+  <span><span class="swatch" style="border-top-color:var(--update)"></span>gradient descent (change weights)</span>
+</div>
+
+<figure>
+<svg viewBox="0 0 1000 470" role="img" aria-label="A bigram model computation graph. Forward: current char index ix looks up row W[ix] of 8 scores, softmax turns them into 8 probabilities, we pick the probability of the true next char iy, negative-log turns it into the example loss, summed and averaged into the total loss. Backward: starting from loss with grad 1, the chain rule flows blame back through every node to fill each weight's gradient. Update: each weight steps downhill by learning-rate times its gradient, then the loop repeats.">
+  <defs>
+    <marker id="fwd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="var(--fwd)"/>
+    </marker>
+    <marker id="back" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="var(--back)"/>
+    </marker>
+    <marker id="upd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="var(--update)"/>
+    </marker>
+  </defs>
+
+  <!-- ============ FORWARD ROW (y 62..118, centers at 95,257,419,581,743,905) ============ -->
+  <g font-size="12.5" text-anchor="middle">
+    <!-- ix -->
+    <rect x="30"  y="62" width="130" height="56" rx="9" fill="var(--bg-soft)" stroke="currentColor" stroke-width="1.3"/>
+    <text x="95" y="86" font-weight="600">ix</text>
+    <text x="95" y="104" fill="var(--muted)">current char</text>
+
+    <!-- W[ix] -->
+    <rect x="192" y="62" width="130" height="56" rx="9" fill="var(--bg-soft)" stroke="currentColor" stroke-width="1.3"/>
+    <text x="257" y="86" font-weight="600">W[ix]</text>
+    <text x="257" y="104" fill="var(--muted)">row of 8 scores</text>
+
+    <!-- softmax -->
+    <rect x="354" y="62" width="130" height="56" rx="9" fill="var(--bg-soft)" stroke="currentColor" stroke-width="1.3"/>
+    <text x="419" y="86" font-weight="600">softmax → probs</text>
+    <text x="419" y="104" fill="var(--muted)">8 probs, sum = 1</text>
+
+    <!-- probs[iy] -->
+    <rect x="516" y="62" width="130" height="56" rx="9" fill="var(--bg-soft)" stroke="currentColor" stroke-width="1.3"/>
+    <text x="581" y="86" font-weight="600">probs[iy]</text>
+    <text x="581" y="104" fill="var(--muted)">prob of true next</text>
+
+    <!-- -log -->
+    <rect x="678" y="62" width="130" height="56" rx="9" fill="var(--bg-soft)" stroke="currentColor" stroke-width="1.3"/>
+    <text x="743" y="86" font-weight="600">−log( · )</text>
+    <text x="743" y="104" fill="var(--muted)">example_loss</text>
+
+    <!-- total loss -->
+    <rect x="840" y="62" width="130" height="56" rx="9" fill="none" stroke="var(--fwd)" stroke-width="2.2"/>
+    <text x="905" y="86" font-weight="700">loss</text>
+    <text x="905" y="104" fill="var(--muted)">Σ / N</text>
+  </g>
+
+  <!-- forward arrows -->
+  <g stroke="var(--fwd)" stroke-width="2" fill="none" marker-end="url(#fwd)">
+    <line x1="160" y1="90" x2="190" y2="90"/>
+    <line x1="322" y1="90" x2="352" y2="90"/>
+    <line x1="484" y1="90" x2="514" y2="90"/>
+    <line x1="646" y1="90" x2="676" y2="90"/>
+    <line x1="808" y1="90" x2="838" y2="90"/>
+  </g>
+  <g font-size="10.5" fill="var(--fwd)" text-anchor="middle">
+    <text x="175" y="52">look up</text>
+    <text x="337" y="52">exp/÷</text>
+    <text x="499" y="52">pick iy</text>
+    <text x="661" y="52">surprise</text>
+    <text x="823" y="52">average</text>
+  </g>
+
+  <!-- ============ BACKWARD (red sweep from loss back to W[ix]) ============ -->
+  <path d="M905 118 L905 175 L257 175 L257 120"
+        stroke="var(--back)" stroke-width="2.4" fill="none" marker-end="url(#back)"/>
+  <g text-anchor="middle" fill="var(--back)">
+    <text x="905" y="150" font-size="11" font-weight="600">seed: loss.grad = 1</text>
+    <text x="581" y="167" font-size="12" font-weight="600">backward() — chain rule flows blame right→left through every node</text>
+    <text x="257" y="205" font-size="11" font-weight="600">fills W[ix].grad</text>
+  </g>
+
+  <!-- ============ UPDATE (gradient descent) ============ -->
+  <g text-anchor="middle" font-size="12.5">
+    <rect x="140" y="250" width="720" height="66" rx="11" fill="none" stroke="var(--update)" stroke-width="2.2"/>
+    <text x="500" y="278" font-weight="700" fill="var(--update)">gradient descent — the only step that CHANGES the weights</text>
+    <text x="500" y="301" font-family="ui-monospace, monospace" font-size="13">for p in params:  p.data  −=  LEARNING_RATE · p.grad</text>
+  </g>
+  <!-- arrow from W[ix].grad down into update -->
+  <path d="M257 214 L257 234 L400 234 L400 248"
+        stroke="var(--update)" stroke-width="2.2" fill="none" marker-end="url(#upd)"/>
+  <text x="330" y="228" font-size="10.5" fill="var(--update)" text-anchor="middle">use the grad</text>
+
+  <!-- ============ REPEAT loop ============ -->
+  <path d="M140 283 L70 283 L70 90 L28 90"
+        stroke="currentColor" stroke-width="1.6" fill="none" stroke-dasharray="5 4" marker-end="url(#fwd)"/>
+  <text x="70" y="360" font-size="11" fill="var(--muted)" text-anchor="middle" transform="rotate(-90 70 360)">repeat: new weights → forward again (120 steps)</text>
+
+  <!-- ============ zero-grad note ============ -->
+  <g text-anchor="middle" font-size="11" fill="var(--muted)">
+    <text x="500" y="360">Before every backward(): <tspan font-family="ui-monospace, monospace" fill="var(--fg)">for p in params: p.grad = 0.0</tspan> — wipe last step's blame (grads use +=, so they'd pile up)</text>
+  </g>
+
+  <!-- phase labels down the left -->
+  <g font-size="11" font-weight="700" text-anchor="start">
+    <text x="30" y="30" fill="var(--fwd)">1 · FORWARD</text>
+    <text x="360" y="30" fill="var(--back)">2 · BACKWARD</text>
+    <text x="640" y="30" fill="var(--update)">3 · UPDATE</text>
+  </g>
+</svg>
+<figcaption>One example <code>(ix, iy)</code> flows left→right to a loss; blame flows right→left to fill each weight's <code>.grad</code>; the update nudges every weight downhill. Then repeat.</figcaption>
+</figure>
+
+<div class="note">
+<strong>The key asymmetry (what you just learned):</strong> forward and backward both touch every node, but only the <span style="color:var(--update);font-weight:600">green step</span> writes to <code>p.data</code>. <code>p.data</code> carries forward across all 120 steps (that's the learning); <code>p.grad</code> is wiped and recomputed fresh every step (that's a throwaway measurement of "which way is downhill from <em>here</em>").
+</div>
+
+<table>
+  <tr><th>Node in the picture</th><th>Line in <code>train_lm.py</code></th><th>What it is</th></tr>
+  <tr><td>ix → W[ix]</td><td><code>softmax(W[ix])</code></td><td>Look up the row of 8 scores for the current char.</td></tr>
+  <tr><td>softmax → probs</td><td><code>softmax(...)</code></td><td>Turn 8 scores into 8 probabilities that sum to 1.</td></tr>
+  <tr><td>probs[iy] → −log</td><td><code>-probs[iy].log()</code></td><td>Cross-entropy: surprise at the true next char.</td></tr>
+  <tr><td>Σ / N → loss</td><td><code>loss = loss + example_loss</code> … <code>/ len(examples)</code></td><td>Average the surprise over all 31 examples.</td></tr>
+  <tr><td>red sweep</td><td><code>loss.backward()</code></td><td>Seed <code>grad=1</code>, chain-rule back, fill every <code>W.grad</code>.</td></tr>
+  <tr><td>green box</td><td><code>p.data -= LEARNING_RATE * p.grad</code></td><td>Step every weight downhill. The only line that learns.</td></tr>
+  <tr><td>dashed loop</td><td><code>for step in range(STEPS)</code></td><td>Do it all again on the improved weights.</td></tr>
+</table>
