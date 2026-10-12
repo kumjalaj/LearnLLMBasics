@@ -4,105 +4,108 @@
 
 ---
 
-## The Problem It Solves
+## Why attention exists
 
-My **bigram** model (`train_lm.py`) predicted the next char from the **current char only** — one `W[ix]` lookup. It could never see more than one character of context. That's its hard ceiling (loss floored at ~0.79).
+A **bigram** model predicts the next character from the **current character only** — a single `W[ix]` lookup. It has no way to use more than one character of context, so its accuracy hits a hard floor no matter how long you train it.
 
-**Attention lets every token look at the other tokens and pull in information from the ones it finds relevant** — cheaply, without an exploding n-gram table. It's the one piece standing between a bigram and a real GPT.
+**Attention removes that ceiling.** It lets every token look at the other tokens in the sequence and pull in information from the ones that are relevant to it — and it does this *cheaply*, without the lookup table exploding the way an n-gram table would (bigram = V², trigram = V³, …). Attention is the single idea that separates a toy character model from a real language model.
+
+The output of attention is a set of **context-aware vectors**: each token starts knowing only itself, and comes out as a vector that also encodes information about the tokens around it. Those vectors are then fed into the same next-token prediction head a bigram uses (`softmax → -log(prob)`). So attention is the *richer middle*; the prediction ending is unchanged.
 
 ---
 
-## The Core Idea: Query, Key, Value
+## The mechanism: Query, Key, Value
 
-Each token plays three roles, each a learned projection of its embedding:
+Every token is projected into three vectors, each a learned linear transform of its embedding:
 
-| | question it answers | how it's made |
+| vector | the question it answers | how it's built |
 |---|---|---|
-| **Q** (query) | "what am I looking for?" | `Wq @ x` |
-| **K** (key)   | "what do I contain?" | `Wk @ x` |
-| **V** (value) | "what do I pass on if chosen?" | `Wv @ x` |
+| **Q** — query | "What am I looking for?" | `Wq @ x` |
+| **K** — key   | "What do I contain?"     | `Wk @ x` |
+| **V** — value | "What do I pass on if I'm chosen?" | `Wv @ x` |
 
-`Wq`, `Wk`, `Wv` are the **trainable knobs** (like `W` in the bigram). They have real gradients — `backward()` flows through the whole thing for free, because attention is built only from `*`, `+`, `exp`, `/` that the engine already knows.
+`Wq`, `Wk`, `Wv` are the trainable weights (the knobs gradient descent tunes — the attention equivalent of `W` in the bigram). Because every operation below is built from `*`, `+`, `exp`, `/`, the autograd engine backpropagates through all of it with no extra code.
 
-### The three steps (for each token i)
+For a given token `i`, attention runs three steps:
 
 ```
-1. SCORE:   score_j = Q_i · K_j      for every token j     ← "how relevant is j to me?"  (a dot product)
-2. WEIGHT:  w = softmax(scores)                             ← turn matches into weights that sum to 1
-3. BLEND:   out_i = Σ_j  w_j · V_j                          ← weighted sum of everyone's Value
+1. SCORE   score_j = Q_i · K_j   for every token j      "how relevant is token j to me?"
+2. WEIGHT  w = softmax(scores)                           turn the scores into weights that sum to 1
+3. BLEND   out_i = Σ_j  w_j · V_j                         weighted sum of everyone's value vector
 ```
 
-- **Score = dot product** of my query with your key. High = "you're relevant to me."
-- **Weight = softmax** of the scores (NOT sigmoid — see below).
-- **Blend = weighted sum** — the exact same multiply-then-sum as cross-entropy `Σ p·log q`.
-
-**The output is NOT the weight matrix — it's the blended vectors.** Each token starts knowing only itself and comes out as a **context-aware vector** that contains information about the tokens around it. Those output vectors are what attention hands onward.
+- **Score** is a dot product of token i's query with token j's key. A large dot product means "token j is relevant to token i."
+- **Weight** is the softmax of those scores — the step that turns raw relevance into a set of fractions summing to 1 (an "attention budget" the token spends across the sequence).
+- **Blend** is a weighted sum: each token's value vector, scaled by how much attention it received, added up. (Same multiply-then-sum shape as cross-entropy `Σ p·log q`.)
 
 ---
 
-## What I Saw (the payoff)
+## Worked example (trace this to rebuild the idea)
 
-Weight matrix (row i = how much token i attends to each token j). Tokens 0 and 2 had identical embeddings:
+Three tokens, where **token 0 and token 2 have identical embeddings**. After running the three steps, the attention-weight matrix (row `i` = how much token `i` attends to each token `j`) comes out as:
 
 ```
           tok0  tok1  tok2
-  tok0   0.40  0.19  0.40     ← attends equally to itself and token 2 (identical twins)
-  tok1   0.27  0.47  0.27     ← attends most to itself (it's unique)
-  tok2   0.40  0.19  0.40     ← identical to row 0, as predicted
+  tok0   0.40  0.19  0.40     each row sums to 1.00
+  tok1   0.27  0.47  0.27
+  tok2   0.40  0.19  0.40
 ```
 
-- **Identical embeddings → identical rows.** Same query → same attention pattern. Confirmed.
-- **Every row sums to 1.00** — because softmax divides by the total.
+Two things to read off it, each a check that the mechanism is working:
+
+1. **Rows 0 and 2 are identical.** Identical embeddings produce identical queries, so they attend to the sequence identically. (Same input → same attention pattern.)
+2. **Every row sums to 1.00** — guaranteed by softmax.
+
+Then each token's output vector is the blend. For token 0: `out_0 = 0.40·V_0 + 0.19·V_1 + 0.40·V_2` — i.e. 40% itself, 40% token 2, 19% token 1. That blended vector is token 0's new, context-aware representation.
 
 ---
 
-## Key "Why"s
+## Two "why"s worth keeping
 
-### softmax vs sigmoid (I kept mixing these up)
+### softmax, not sigmoid
 
-- **sigmoid** squashes **one** number into [0,1], independently. Outputs do NOT sum to 1. Use for "yes/no on one thing."
-- **softmax** takes a **whole vector** and makes it sum to **exactly 1** — because it divides each `exp(score)` by the **total of all** of them. Use for "pick ONE of many."
-- Attention rows must sum to 1 (a token spends 100% of its attention budget), so it's **softmax**. The "÷ total" is the whole difference.
+These are easy to confuse. The distinction:
 
-### Attention weights are RELATIVE, not absolute
+- **sigmoid** takes **one** number and squashes it into [0,1], on its own. A group of sigmoid outputs do **not** sum to 1. It answers "yes/no on one thing."
+- **softmax** takes a **whole vector** and turns it into values that sum to **exactly 1**, because it divides each `exp(score)` by the **total of all** of them. It answers "pick ONE of several."
 
-Softmax is a **competition**. When I changed token 2 to be different from token 0:
-- `tok0 → tok2` weight went **down** (less overlap → less attention — my intuition was right).
-- BUT `tok0 → tok0` (self) went **up**, even though token 0 didn't change at all.
+Attention needs each row to sum to 1 (a token distributes 100% of its attention), so it uses **softmax**. The "÷ total" is the entire difference. Rule of thumb: *sum-to-1 or pick-one → softmax; standalone yes/no → sigmoid.*
 
-Why: token 2 got weaker → the softmax **denominator shrank** → everyone else's share grew. A token's weight can change even when its own score is frozen, because softmax normalizes against all the others. (Same competitive behavior as the bigram's next-char probabilities.)
+### Attention weights are relative, not absolute
+
+Softmax is a competition. Because every weight is divided by the shared total, **changing one token's relevance shifts every other weight — even weights whose own score never changed.**
+
+Concretely: if one token becomes less relevant, its `exp(score)` drops, so the softmax denominator shrinks, so every *other* token's share rises. A token's attention weight can go up purely because a competitor got weaker, not because anything about that token changed. (The bigram's next-char probabilities behave the same way — raise one, the rest fall.)
 
 ---
 
-## The Causal Mask (what makes it a GPT)
+## The causal mask — what makes it a GPT
 
-A language model predicts the **next** token, so token i must **not see the future** (tokens after it) — that would be cheating (peeking at the answer).
+A language model predicts the **next** token, so when processing token `i` it must **not see the future** (any token after `i`). Seeing ahead would be cheating — the answer would already be in the input.
 
-**The fix:** before softmax, set every future score (`j > i`) to a huge negative number (`-1e9`). Then `exp(-1e9) = 0`, so future tokens get weight ~0 and drop out of the blend.
+The fix: before the softmax, set the score of every future position (`j > i`) to a large negative number. Then `exp(-1e9) = 0`, so future tokens get a weight of ~0 and drop out of the blend entirely.
 
 ```python
 for j in range(T):
     if j > i:
-        scores[j] = Value(-1e9)
+        scores[j] = Value(-1e9)   # "negative infinity" → exp → 0 → zero weight
 ```
 
-Result — a **lower-triangular** weight matrix (upper-right = the masked future):
+This produces a **lower-triangular** weight matrix — zeros everywhere above the diagonal (the masked future):
 
 ```
           tok0  tok1  tok2
-  tok0   1.00  0.00  0.00     ← first token: sees only itself
-  tok1   0.36  0.64  0.00     ← sees tokens 0 and 1, NOT 2
-  tok2   0.40  0.19  0.40     ← last token: sees everything
+  tok0   1.00  0.00  0.00     first token: only itself exists before it
+  tok1   0.36  0.64  0.00     sees tokens 0 and 1, not 2
+  tok2   0.40  0.19  0.40     last token: its whole past is visible
 ```
 
-That triangle **is** the "no peeking at the future" rule, made visible. This one change turns self-attention into a **decoder** — the exact architecture behind GPT.
+That triangle *is* the "no peeking at the future" rule made visible. Adding it turns plain self-attention into a **decoder** — the exact architecture used by GPT.
 
 ---
 
-## The Big Takeaway
+## The one-paragraph summary
 
-Attention doesn't generate text directly. It **upgrades each token's vector to include context**, then hands those vectors to the same next-token-prediction head I already built (`softmax → -log(prob)` from the bigram). Same ending, richer middle.
+Attention gives each token a query, key, and value. It scores every token pair by `Q·K`, softmaxes the scores into weights that sum to 1, and blends the value vectors by those weights — producing a context-aware vector per token. A causal mask zeros out the future so the model can't cheat at next-token prediction. Those output vectors then flow into the same `softmax → -log(prob)` prediction head as the bigram. A full transformer is this, stacked many layers deep, with a large vocabulary and long context. **Everything here is built from the same `*`, `+`, `exp`, `/`, `softmax` and backprop loop used in every earlier step — attention is a new arrangement of parts already understood, not new math.**
 
-A full transformer LM = **attention (context-aware vectors) → prediction head (softmax) → same train loop as always.** GPT is this, stacked many layers deep, with a vastly bigger vocabulary and context.
-
-**Next:** wire the attention output into a prediction head + training loop → a tiny working GPT that trains and generates.
+**Next:** wire the attention output into a prediction head + training loop → a tiny working GPT that trains and generates end-to-end.
