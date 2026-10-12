@@ -130,6 +130,40 @@ for step in range(STEPS):
 
 
 # ------------------------------------------------------------------
+# 3b. THE TRAINED MODEL *IS* AN EQUATION (scaffolding)
+# After training, the 64 numbers in W are the "fitted coefficients." The whole
+# model is just: P(next = j | current = ix) = exp(W[ix][j]) / sum_k exp(W[ix][k]).
+# Small enough to print in full — the entire bigram model, laid bare.
+# ------------------------------------------------------------------
+print("\n" + "=" * 70)
+print("THE TRAINED MODEL AS AN EQUATION")
+print("=" * 70)
+
+# (a) the fitted coefficients: the full 8x8 W, the learned scores (logits)
+print("\nLearned score grid W  (row = current char, col = next char):")
+print("        " + "".join(f"{itos[j]:>7}" for j in range(V)))
+for i in range(V):
+    print(f"   {itos[i]} :" + "".join(f"{W[i][j].data:>7.2f}" for j in range(V)))
+
+# (b) write out the actual probability equation for ONE current char, numbers plugged in
+ix_demo = stoi["a"]                       # "given current char 'a', what comes next?"
+probs_demo = softmax(W[ix_demo])
+scores_demo = [W[ix_demo][j].data for j in range(V)]
+
+print(f"\nThe equation for current char = '{itos[ix_demo]}'  (softmax of row '{itos[ix_demo]}'):")
+print(f"\n  P(next | '{itos[ix_demo]}')[j] = exp(score_j) / ( " +
+      " + ".join(f"exp({s:.2f})" for s in scores_demo) + " )")
+
+print("\n  plugging the trained numbers in:")
+for j in range(V):
+    print(f"    P('{itos[ix_demo]}' -> '{itos[j]}')  =  "
+          f"exp({scores_demo[j]:+.2f}) / total  =  {probs_demo[j].data:.3f}")
+print(f"    {'(sums to)':>34}  =  {sum(p.data for p in probs_demo):.3f}")
+print("\nThat's the whole model: 8 such equations, one per current char. GPT is this,")
+print("just with a vastly bigger W and many stacked layers between lookup and softmax.")
+
+
+# ------------------------------------------------------------------
 # 4. GENERATE  (scaffolding — the payoff)
 # ------------------------------------------------------------------
 def generate():
