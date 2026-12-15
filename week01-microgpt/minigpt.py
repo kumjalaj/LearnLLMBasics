@@ -30,9 +30,12 @@ YOUR JOB: the 2 lines marked YOUR CODE HERE.
 """
 
 import random
+import math
 from engine import Value
 
 random.seed(42)
+
+MAX_T = 16            # max sequence length we support (longest name + 2 markers)
 
 # ------------------------------------------------------------------
 # 1. DATA  (scaffolding) — same names as the bigram
@@ -84,7 +87,11 @@ Wv = matrix(D, D)     # value projectiongot
 
 Wo = matrix(V, D)     # PREDICTION HEAD: context vector (D) -> scores over V chars
 
-params = [p for M in (C, Wq, Wk, Wv, Wo) for row in M for p in row]
+# POSITIONAL EMBEDDING TABLE: P[t] = a learned D-dim vector for POSITION t.
+# (Attention is order-blind; this injects "where in the sequence am I".)
+P  = matrix(MAX_T, D)  # one D-dim vector per position (0..MAX_T-1)
+
+params = [p for M in (C, Wq, Wk, Wv, Wo, P) for row in M for p in row]
 print(f"{len(params)} parameters")
 
 # ------------------------------------------------------------------
@@ -107,10 +114,26 @@ def softmax(logits):
 # masked self-attention over the current char and all earlier ones.
 # ------------------------------------------------------------------
 def forward(idxs):
-    x = [C[i] for i in idxs]          # embed each char -> list of D-dim vectors
-    T = len(x)
+    T = len(idxs)
+    # ===== YOUR CODE HERE (A): POSITIONAL ENCODING =====
+    # Each token's input vector = its TOKEN embedding (C[idx]) PLUS its POSITION
+    # embedding (P[t]), added element-wise (both are D-dim vectors).
+    # Build x = a list of T vectors, where x[t][d] = C[idxs[t]][d] + P[t][d].
+    # (enumerate(idxs) gives you (t, idx) pairs.)
+
+
+    x = matrix(T, D)
+    # without positional encoding
+    #  x = [C[i] for i in idxs]          # <-- CURRENTLY token-only; add the position part
+
+    # with positional encoding
+    for t in range(T):
+        for d in range(D) :
+            x[t][d] = C[idxs[t]][d] + P[t][d]
+    # ===================================================
+
     # for each char (aka token as char is token for simplifcation here), we create Q,K,V
-    Q = [matvec(Wq, xt) for xt in x]
+    Q = [matvec(Wq, xt) for xt in x] # shape T × D  (T × 8)
     K = [matvec(Wk, xt) for xt in x]
     Vv = [matvec(Wv, xt) for xt in x]
 
@@ -119,9 +142,14 @@ def forward(idxs):
         # ===== RECONSTRUCT (1/4): the attention SCORES, with the CAUSAL MASK =====
         # Token i's query matched against each key j. CAUSAL: only j <= i (no future).
         # (Which range over j gives "0..i inclusive"?)
+        # ===== YOUR CODE HERE (B): SCALED attention (/ √d_k) =====
+        # The canonical formula is softmax( (Q·Kᵀ) / √d_k ) · V, where d_k = head_dim = D.
+        # Divide each raw score by sqrt(D)  (= multiply by 1/sqrt(D))  BEFORE softmax.
+        # Define `scale = 1.0 / math.sqrt(D)` and multiply each score by it.
         scores = [Value(0.0)]*(i+1)
         for j in range (i+1):
-            scores[j] = dot(Q[i], K[j])
+            scores[j] = dot(Q[i], K[j]) / math.sqrt(D)        # <-- multiply this by the scale factor
+        # =========================================================
 
         weights = softmax(scores)
 
